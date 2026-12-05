@@ -217,6 +217,7 @@ When running the interactive TUI (`reso`):
 | `f` (Stations tab) | Toggle Favorite status on selected station |
 | `S` (Stations tab) | Cycle station sorting mode |
 | `i` | Show or hide the dashboard audio-path diagnostic strip |
+| `C` (Stations tab) | Manage named station collections |
 | `P` | Manage saved station filter presets |
 | `H` | Check station endpoints in the background |
 | `R` | Refresh current Radio-Browser search results |
@@ -238,6 +239,8 @@ When running the interactive TUI (`reso`):
 | `q` / `Esc` | Quit `reso` |
 
 In the Stations view, enter a filter with `/`. Terms match station names, codecs, and tags; use `name:`, `codec:`, or `tag:` to target a field. Multiple terms combine, for example `tag:lossless codec:flac`. Press `P` to save the current filter, apply a saved preset, or delete one. Presets are stored in `config.toml`.
+
+Press `C` on a selected station to manage named collections. Use `n` to create a collection containing that station, `a` or `x` to add or remove it from the highlighted collection, `Enter` to filter the catalog to a collection, and `d` to delete a collection. Collections are stored in `config.toml` and can be combined with station search filters.
 
 ---
 

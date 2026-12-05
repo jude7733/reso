@@ -75,8 +75,152 @@ pub fn render(f: &mut Frame, app: &mut App) {
         ModalState::SaveStationFilterPreset { name_input, query } => {
             render_save_station_filter_preset(f, app, name_input, query, area);
         }
+        ModalState::StationCollections {
+            selected,
+            confirm_delete,
+            station_id,
+        } => render_station_collections(
+            f,
+            app,
+            *selected,
+            *confirm_delete,
+            station_id.as_deref(),
+            area,
+        ),
+        ModalState::CreateStationCollection { name_input, .. } => {
+            render_create_station_collection(f, app, name_input, area);
+        }
         ModalState::None => {}
     }
+}
+
+fn render_station_collections(
+    f: &mut Frame,
+    app: &App,
+    selected: usize,
+    confirm_delete: bool,
+    station_id: Option<&str>,
+    area: Rect,
+) {
+    let width = 72.min(area.width.saturating_sub(4)).max(1);
+    let height = 16.min(area.height.saturating_sub(2)).max(1);
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(if confirm_delete {
+            " Delete station collection? (y/N) "
+        } else {
+            " Station Collections — C manages the selected station "
+        })
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    if inner.height == 0 {
+        return;
+    }
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(2)])
+        .split(inner);
+    let station_name = station_id
+        .and_then(|station_id| {
+            app.catalog
+                .stations
+                .iter()
+                .find(|station| station.id == station_id)
+                .map(|station| station.name.as_str())
+        })
+        .unwrap_or("No station selected");
+    let mut items = vec![ListItem::new("All stations")];
+    items.extend(
+        app.config_manager
+            .config
+            .ui
+            .station_collections
+            .iter()
+            .map(|collection| {
+                let count = collection
+                    .station_ids
+                    .iter()
+                    .filter(|id| {
+                        app.catalog
+                            .stations
+                            .iter()
+                            .any(|station| station.id == id.as_str())
+                    })
+                    .count();
+                ListItem::new(format!("{}  ·  {count} station(s)", collection.name))
+            }),
+    );
+    let mut state = ListState::default();
+    state.select(Some(selected.min(items.len().saturating_sub(1))));
+    f.render_stateful_widget(
+        List::new(items).highlight_symbol("› ").highlight_style(
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        chunks[0],
+        &mut state,
+    );
+    let footer = if confirm_delete {
+        "y: delete · n/Esc: cancel"
+    } else if station_id.is_none() {
+        "Enter: apply · d: delete"
+    } else {
+        match app.toast.as_ref() {
+            Some(toast) => toast.message.as_str(),
+            None => "Enter: apply · n: new · a: add station · x: remove · d: delete",
+        }
+    };
+    f.render_widget(
+        Paragraph::new(format!("Selected station: {station_name}\n{footer}"))
+            .style(Style::default().fg(Color::Gray)),
+        chunks[1],
+    );
+}
+
+fn render_create_station_collection(f: &mut Frame, app: &App, name: &str, area: Rect) {
+    let width = 64.min(area.width.saturating_sub(4)).max(1);
+    let height = 7.min(area.height.saturating_sub(2)).max(1);
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(" Create Station Collection ")
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let station_name = match &app.modal_state {
+        ModalState::CreateStationCollection { station_id, .. } => app
+            .catalog
+            .stations
+            .iter()
+            .find(|station| station.id == *station_id)
+            .map(|station| station.name.as_str())
+            .unwrap_or("Unknown station"),
+        _ => "Selected station",
+    };
+    let lines = vec![
+        Line::raw(format!("Add {station_name} to a new collection:")),
+        Line::raw(format!("Name: {name}█")),
+        Line::raw("Enter: create · Esc: cancel"),
+    ];
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 fn render_station_filter_presets(
@@ -606,16 +750,24 @@ fn render_stations_list(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let title = if !app.filter_query.is_empty() || app.station_filter_active {
         format!(
-            " Stations ({}/{}) [Filter: \"{}\"] [Sort: {}] ",
+            " Stations ({}/{}){} [Filter: \"{}\"] [Sort: {}] ",
             total_len,
             app.catalog.stations.len(),
+            app.active_station_collection
+                .as_deref()
+                .map(|name| format!(" [Collection: {name}]"))
+                .unwrap_or_default(),
             filter_label,
             app.station_sort_mode.display_label()
         )
     } else {
         format!(
-            " Stations ({}) [Sort: {}] ",
+            " Stations ({}){} [Sort: {}] ",
             total_len,
+            app.active_station_collection
+                .as_deref()
+                .map(|name| format!(" [Collection: {name}]"))
+                .unwrap_or_default(),
             app.station_sort_mode.display_label()
         )
     };
@@ -1364,24 +1516,34 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
         return;
     }
 
-    let keys = vec![
+    let mut keys = vec![
         ("Space", "Pause"),
-        ("Enter", "Play"),
-        ("a", "Add"),
-        ("e", "Edit"),
-        ("d/x", "Del"),
-        ("S", "Sort"),
-        ("i", "Path"),
-        ("y/c", "Copy"),
-        ("f", "Fav"),
         ("r", "Rec"),
         ("l", "Like"),
         ("+/-", "Vol"),
-        ("/", "Filter"),
         ("1-5", "Tabs"),
         ("?", "Help"),
         ("q", "Quit"),
     ];
+    match app.active_tab {
+        ActiveTab::Stations => keys.extend([
+            ("Enter", "Play"),
+            ("a", "Add"),
+            ("e", "Edit"),
+            ("d/x", "Del"),
+            ("S", "Sort"),
+            ("C", "Groups"),
+            ("P", "Presets"),
+            ("f", "Fav"),
+            ("/", "Filter"),
+        ]),
+        ActiveTab::Search => keys.extend([("Enter", "Play"), ("a", "Add"), ("R", "Refresh")]),
+        ActiveTab::Liked => keys.extend([("Enter", "Tune"), ("d/x", "Del"), ("y/c", "Copy")]),
+        ActiveTab::Inspector => keys.push(("c", "Copy")),
+        ActiveTab::Settings => {
+            keys.extend([("h/l", "Sections"), ("j/k", "Fields"), ("Ctrl+S", "Save")])
+        }
+    }
 
     let spans: Vec<Span> = keys
         .iter()
@@ -4358,6 +4520,7 @@ fn render_help_modal(f: &mut Frame, app: &App, area: Rect) {
     U                   Restore hidden bundled stations
     S (Stations tab)     Cycle station list sort mode (Default, Quality, Favs, A-Z, Codec, Tags)
     i                   Toggle dashboard audio path diagnostics
+    C (Stations tab)    Manage named station collections
     P                   Save, apply, or delete a station filter preset
     f (Stations tab)    Toggle favorite on selected station
     y / c               Yank / Copy station stream URL or track title to clipboard

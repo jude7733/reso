@@ -189,6 +189,11 @@ impl AppConfig {
                 "at most 50 station filter presets are allowed".to_string(),
             ));
         }
+        if self.ui.station_collections.len() > 50 {
+            return Err(ResoError::Config(
+                "at most 50 station collections are allowed".to_string(),
+            ));
+        }
         let mut preset_names = std::collections::HashSet::new();
         for preset in &self.ui.station_filter_presets {
             let name = preset.name.trim();
@@ -207,6 +212,37 @@ impl AppConfig {
                 return Err(ResoError::Config(format!(
                     "duplicate station filter preset name: {name}"
                 )));
+            }
+        }
+        let mut collection_names = std::collections::HashSet::new();
+        for collection in &self.ui.station_collections {
+            let name = collection.name.trim();
+            if name.is_empty() || name.len() > 50 || name.chars().any(char::is_control) {
+                return Err(ResoError::Config(
+                    "station collection names must contain 1 to 50 printable characters"
+                        .to_string(),
+                ));
+            }
+            if !collection_names.insert(name.to_lowercase()) {
+                return Err(ResoError::Config(format!(
+                    "duplicate station collection name: {name}"
+                )));
+            }
+            if collection.station_ids.len() > 10_000 {
+                return Err(ResoError::Config(format!(
+                    "station collection '{name}' contains too many stations"
+                )));
+            }
+            let mut station_ids = std::collections::HashSet::new();
+            for station_id in &collection.station_ids {
+                if station_id.trim().is_empty()
+                    || station_id.chars().any(char::is_control)
+                    || !station_ids.insert(station_id.to_lowercase())
+                {
+                    return Err(ResoError::Config(format!(
+                        "station collection '{name}' contains an invalid or duplicate station ID"
+                    )));
+                }
             }
         }
         Ok(())
@@ -284,12 +320,23 @@ pub struct UiConfig {
     /// Named station catalog filters available from the TUI.
     #[serde(default)]
     pub station_filter_presets: Vec<StationFilterPreset>,
+
+    /// User-managed named groups of station IDs.
+    #[serde(default)]
+    pub station_collections: Vec<StationCollection>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StationFilterPreset {
     pub name: String,
     pub query: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StationCollection {
+    pub name: String,
+    #[serde(default)]
+    pub station_ids: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -325,6 +372,7 @@ impl Default for UiConfig {
             theme_reload_interval_secs: default_theme_reload_interval(),
             default_sort_mode: default_sort_mode(),
             station_filter_presets: Vec::new(),
+            station_collections: Vec::new(),
         }
     }
 }

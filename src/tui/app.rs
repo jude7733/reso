@@ -157,6 +157,15 @@ pub enum ModalState {
         selected: usize,
         confirm_delete: bool,
     },
+    StationCollections {
+        selected: usize,
+        confirm_delete: bool,
+        station_id: Option<String>,
+    },
+    CreateStationCollection {
+        name_input: String,
+        station_id: String,
+    },
     SaveStationFilterPreset {
         name_input: String,
         query: String,
@@ -169,7 +178,7 @@ pub struct CommandPaletteState {
     pub selected: usize,
 }
 
-pub const COMMAND_PALETTE_COMMANDS: [&str; 11] = [
+pub const COMMAND_PALETTE_COMMANDS: [&str; 12] = [
     "Stations tab",
     "Search tab",
     "Inspector tab",
@@ -181,6 +190,7 @@ pub const COMMAND_PALETTE_COMMANDS: [&str; 11] = [
     "Previous station",
     "Refresh search results",
     "Show keyboard help",
+    "Manage station collections",
 ];
 
 /// Available sorting modes for the stations catalog.
@@ -377,6 +387,7 @@ pub struct App {
     pub sleep_timer_secs_remaining: Option<u64>,
     pub filter_query: String,
     pub station_filter_active: bool,
+    pub active_station_collection: Option<String>,
     pub search_query: String,
     pub search_results: Vec<Station>,
     pub search_results_index: usize,
@@ -480,6 +491,7 @@ impl App {
             sleep_timer_secs_remaining: None,
             filter_query: String::new(),
             station_filter_active: false,
+            active_station_collection: None,
             search_query: String::new(),
             search_results: Vec::new(),
             search_results_index: 0,
@@ -869,6 +881,25 @@ impl App {
                 .collect()
         };
 
+        if let Some(collection_name) = self.active_station_collection.as_deref() {
+            let station_ids = self
+                .config_manager
+                .config
+                .ui
+                .station_collections
+                .iter()
+                .find(|collection| collection.name == collection_name)
+                .map(|collection| {
+                    collection
+                        .station_ids
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                });
+            if let Some(station_ids) = station_ids {
+                indices.retain(|&index| station_ids.contains(&self.catalog.stations[index].id));
+            }
+        }
+
         let stations = &self.catalog.stations;
         match self.station_sort_mode {
             StationSortMode::Default => {}
@@ -1210,6 +1241,16 @@ impl App {
                 self.modal_state = ModalState::StationFilterPresets {
                     selected: 0,
                     confirm_delete: false,
+                };
+            }
+            KeyCode::Char('C') if self.active_tab == ActiveTab::Stations => {
+                let station_id = self
+                    .filtered_station_at(self.station_list_index)
+                    .map(|station| station.id.clone());
+                self.modal_state = ModalState::StationCollections {
+                    selected: 0,
+                    confirm_delete: false,
+                    station_id,
                 };
             }
 
@@ -1601,6 +1642,18 @@ impl App {
                                 self.help_scroll = 0;
                                 self.modal_state = ModalState::Help;
                             }
+                            11 => {
+                                self.active_tab = ActiveTab::Stations;
+                                if let Some(station) =
+                                    self.filtered_station_at(self.station_list_index)
+                                {
+                                    self.modal_state = ModalState::StationCollections {
+                                        selected: 0,
+                                        confirm_delete: false,
+                                        station_id: Some(station.id.clone()),
+                                    };
+                                }
+                            }
                             _ => {}
                         }
                     }
@@ -1790,6 +1843,281 @@ impl App {
                     }
                 }
             }
+
+            ModalState::StationCollections {
+                selected,
+                confirm_delete,
+                station_id,
+            } => {
+                let collections = self.config_manager.config.ui.station_collections.clone();
+                if *confirm_delete {
+                    match key.code {
+                        KeyCode::Char('y') => {
+                            *confirm_delete = false;
+                            if *selected > 0 && *selected <= collections.len() {
+                                let old_collections = collections;
+                                let removed = old_collections[*selected - 1].name.clone();
+                                self.config_manager.config.ui.station_collections =
+                                    old_collections.clone();
+                                self.config_manager
+                                    .config
+                                    .ui
+                                    .station_collections
+                                    .remove(*selected - 1);
+                                match self.config_manager.save_config() {
+                                    Ok(()) => {
+                                        if self.active_station_collection.as_deref()
+                                            == Some(removed.as_str())
+                                        {
+                                            self.active_station_collection = None;
+                                        }
+                                        *selected = (*selected).min(
+                                            self.config_manager.config.ui.station_collections.len(),
+                                        );
+                                        self.invalidate_station_cache();
+                                        self.show_toast(
+                                            format!("Deleted station collection: {removed}"),
+                                            ToastLevel::Info,
+                                        );
+                                    }
+                                    Err(error) => {
+                                        self.config_manager.config.ui.station_collections =
+                                            old_collections;
+                                        self.show_toast(
+                                            format!("Could not delete collection: {error}"),
+                                            ToastLevel::Error,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        KeyCode::Esc | KeyCode::Char('n') => *confirm_delete = false,
+                        _ => {}
+                    }
+                } else {
+                    match key.code {
+                        KeyCode::Esc => self.modal_state = ModalState::None,
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            *selected = selected.saturating_sub(1);
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            *selected = (*selected + 1).min(collections.len());
+                        }
+                        KeyCode::Enter if *selected == 0 => {
+                            self.active_station_collection = None;
+                            self.station_list_index = 0;
+                            self.invalidate_station_cache();
+                            self.modal_state = ModalState::None;
+                            self.show_toast("Showing all stations", ToastLevel::Info);
+                        }
+                        KeyCode::Enter if *selected <= collections.len() => {
+                            let collection = collections[*selected - 1].clone();
+                            self.active_station_collection = Some(collection.name.clone());
+                            self.station_list_index = 0;
+                            self.invalidate_station_cache();
+                            self.modal_state = ModalState::None;
+                            self.show_toast(
+                                format!("Showing station collection: {}", collection.name),
+                                ToastLevel::Info,
+                            );
+                        }
+                        KeyCode::Char('n') => {
+                            if collections.len() >= 50 {
+                                self.show_toast(
+                                    "The maximum of 50 station collections has been reached",
+                                    ToastLevel::Warning,
+                                );
+                            } else if let Some(station_id) = station_id.as_ref().filter(|id| {
+                                self.catalog
+                                    .stations
+                                    .iter()
+                                    .any(|station| station.id == **id)
+                            }) {
+                                self.modal_state = ModalState::CreateStationCollection {
+                                    name_input: String::new(),
+                                    station_id: station_id.clone(),
+                                };
+                            }
+                        }
+                        KeyCode::Char('a') if *selected > 0 => {
+                            let idx = *selected - 1;
+                            if idx < self.config_manager.config.ui.station_collections.len() {
+                                if let Some(station_id) = station_id.as_ref().filter(|id| {
+                                    self.catalog
+                                        .stations
+                                        .iter()
+                                        .any(|station| station.id == **id)
+                                }) {
+                                    let already_present =
+                                        self.config_manager.config.ui.station_collections[idx]
+                                            .station_ids
+                                            .iter()
+                                            .any(|id| id == station_id);
+                                    if already_present {
+                                        self.show_toast(
+                                            "Station is already in this collection",
+                                            ToastLevel::Info,
+                                        );
+                                    } else if self.config_manager.config.ui.station_collections[idx]
+                                        .station_ids
+                                        .len()
+                                        >= 10_000
+                                    {
+                                        self.show_toast(
+                                            "A collection cannot contain more than 10,000 stations",
+                                            ToastLevel::Warning,
+                                        );
+                                    } else {
+                                        let old_collections = self
+                                            .config_manager
+                                            .config
+                                            .ui
+                                            .station_collections
+                                            .clone();
+                                        self.config_manager.config.ui.station_collections[idx]
+                                            .station_ids
+                                            .push(station_id.clone());
+                                        match self.config_manager.save_config() {
+                                            Ok(()) => {
+                                                self.invalidate_station_cache();
+                                                self.show_toast(
+                                                    "Added selected station to collection",
+                                                    ToastLevel::Success,
+                                                );
+                                            }
+                                            Err(error) => {
+                                                self.config_manager.config.ui.station_collections =
+                                                    old_collections;
+                                                self.show_toast(
+                                                    format!("Could not update collection: {error}"),
+                                                    ToastLevel::Error,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        KeyCode::Char('x') if *selected > 0 => {
+                            let idx = *selected - 1;
+                            if idx < self.config_manager.config.ui.station_collections.len() {
+                                if let Some(station_id) = station_id.as_ref() {
+                                    let old_collections =
+                                        self.config_manager.config.ui.station_collections.clone();
+                                    let members =
+                                        &mut self.config_manager.config.ui.station_collections[idx]
+                                            .station_ids;
+                                    let old_len = members.len();
+                                    members.retain(|id| id != station_id);
+                                    if members.len() != old_len {
+                                        match self.config_manager.save_config() {
+                                            Ok(()) => {
+                                                self.invalidate_station_cache();
+                                                self.show_toast(
+                                                    "Removed selected station from collection",
+                                                    ToastLevel::Info,
+                                                );
+                                            }
+                                            Err(error) => {
+                                                self.config_manager.config.ui.station_collections =
+                                                    old_collections;
+                                                self.show_toast(
+                                                    format!("Could not update collection: {error}"),
+                                                    ToastLevel::Error,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        KeyCode::Char('d') if *selected > 0 => *confirm_delete = true,
+                        _ => {}
+                    }
+                }
+            }
+
+            ModalState::CreateStationCollection {
+                name_input,
+                station_id,
+            } => match key.code {
+                KeyCode::Esc => {
+                    self.modal_state = ModalState::StationCollections {
+                        selected: 0,
+                        confirm_delete: false,
+                        station_id: Some(station_id.clone()),
+                    };
+                }
+                KeyCode::Backspace => {
+                    name_input.pop();
+                }
+                KeyCode::Enter => {
+                    let name = name_input.trim().to_string();
+                    if name.is_empty() || name.len() > 50 || name.chars().any(char::is_control) {
+                        self.show_toast(
+                            "Collection names must contain 1 to 50 printable characters",
+                            ToastLevel::Warning,
+                        );
+                    } else if self
+                        .config_manager
+                        .config
+                        .ui
+                        .station_collections
+                        .iter()
+                        .any(|collection| collection.name.eq_ignore_ascii_case(&name))
+                    {
+                        self.show_toast(
+                            "A collection with that name already exists",
+                            ToastLevel::Warning,
+                        );
+                    } else if !self.catalog.stations.iter().any(|s| s.id == *station_id) {
+                        self.show_toast("Selected station no longer exists", ToastLevel::Warning);
+                    } else {
+                        let old_collections =
+                            self.config_manager.config.ui.station_collections.clone();
+                        self.config_manager.config.ui.station_collections.push(
+                            crate::config::StationCollection {
+                                name: name.clone(),
+                                station_ids: vec![station_id.clone()],
+                            },
+                        );
+                        match self.config_manager.save_config() {
+                            Ok(()) => {
+                                self.modal_state = ModalState::StationCollections {
+                                    selected: self
+                                        .config_manager
+                                        .config
+                                        .ui
+                                        .station_collections
+                                        .len(),
+                                    confirm_delete: false,
+                                    station_id: Some(station_id.clone()),
+                                };
+                                self.show_toast(
+                                    format!("Created station collection: {name}"),
+                                    ToastLevel::Success,
+                                );
+                            }
+                            Err(error) => {
+                                self.config_manager.config.ui.station_collections = old_collections;
+                                self.show_toast(
+                                    format!("Could not create collection: {error}"),
+                                    ToastLevel::Error,
+                                );
+                            }
+                        }
+                    }
+                }
+                KeyCode::Char(character)
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                        && name_input.len() < 50 =>
+                {
+                    name_input.push(character);
+                }
+                _ => {}
+            },
 
             ModalState::SaveStationFilterPreset { name_input, query } => match key.code {
                 KeyCode::Esc => {
