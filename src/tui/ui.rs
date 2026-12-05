@@ -2702,7 +2702,7 @@ fn render_liked_tab(f: &mut Frame, app: &mut App, area: Rect) {
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .title(list_title)
-                .border_style(Style::default().fg(Color::DarkGray)),
+                .border_style(Style::default().fg(app.theme.border_active)),
         )
         .highlight_style(
             Style::default()
@@ -2879,16 +2879,32 @@ fn render_settings_tab(f: &mut Frame, app: &mut App, area: Rect) {
     let category_block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .title(" Sections [h/l: Tab] ")
-        .border_style(Style::default().fg(Color::DarkGray));
+        .title(if s.section_navigation_active {
+            " Sections (focused) [h/l: Tab] "
+        } else {
+            " Sections [h/l: Tab] "
+        })
+        .border_style(Style::default().fg(if s.section_navigation_active {
+            app.theme.border_active
+        } else {
+            app.theme.border
+        }));
     f.render_widget(List::new(category_items).block(category_block), chunks[0]);
 
     // Right Column: Active Category Form
     let right_block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .title(" Tune Configuration [j/k: Select | Space/Enter: Toggle/Edit] ")
-        .border_style(Style::default().fg(Color::Cyan));
+        .title(if s.section_navigation_active {
+            " Tune Configuration [j/k: Select | Space/Enter: Toggle/Edit] "
+        } else {
+            " Tune Configuration (focused) [j/k: Select | Space/Enter: Toggle/Edit] "
+        })
+        .border_style(Style::default().fg(if s.section_navigation_active {
+            app.theme.border
+        } else {
+            app.theme.border_active
+        }));
 
     let form_area = right_block.inner(chunks[1]);
     f.render_widget(right_block, chunks[1]);

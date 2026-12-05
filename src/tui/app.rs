@@ -52,6 +52,7 @@ pub struct ToastNotification {
 pub struct SettingsState {
     pub selected_section: usize, // 0: UI & Themes, 1: Playback & General, 2: Scrobbling, 3: System & Save
     pub selected_field: usize,
+    pub section_navigation_active: bool,
     pub is_editing_text: bool,
     pub text_buffer: String,
 
@@ -90,6 +91,7 @@ impl SettingsState {
         Self {
             selected_section: 0,
             selected_field: 0,
+            section_navigation_active: false,
             is_editing_text: false,
             text_buffer: String::new(),
 
@@ -2339,14 +2341,17 @@ impl App {
                     self.settings_state.selected_section -= 1;
                 }
                 self.settings_state.selected_field = 0;
+                self.settings_state.section_navigation_active = true;
             }
             KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(']') => {
                 self.settings_state.selected_section =
                     (self.settings_state.selected_section + 1) % 4;
                 self.settings_state.selected_field = 0;
+                self.settings_state.section_navigation_active = true;
             }
 
             KeyCode::Up | KeyCode::Char('k') => {
+                self.settings_state.section_navigation_active = false;
                 let count = self.settings_state.fields_count();
                 if self.settings_state.selected_field == 0 {
                     self.settings_state.selected_field = count.saturating_sub(1);
@@ -2355,6 +2360,7 @@ impl App {
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => {
+                self.settings_state.section_navigation_active = false;
                 let count = self.settings_state.fields_count();
                 if count > 0 {
                     self.settings_state.selected_field =
