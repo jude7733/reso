@@ -214,8 +214,8 @@ When running the interactive TUI (`reso`):
 | `a` | Add a station or add the selected search result to the catalog |
 | `e` | Edit the selected station |
 | `d` / `x` | Remove a station or liked track (bundled stations can be restored with `U`) |
-| `f` | Toggle Favorite status on selected station |
-| `S` | Cycle station sorting mode |
+| `f` (Stations tab) | Toggle Favorite status on selected station |
+| `S` (Stations tab) | Cycle station sorting mode |
 | `i` | Show or hide the dashboard audio-path diagnostic strip |
 | `P` | Manage saved station filter presets |
 | `H` | Check station endpoints in the background |

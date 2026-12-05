@@ -1253,7 +1253,7 @@ impl App {
             },
 
             // Cycle Sort Mode ('S' / Shift+S)
-            KeyCode::Char('S') => {
+            KeyCode::Char('S') if self.active_tab == ActiveTab::Stations => {
                 self.cycle_sort_mode();
             }
 
@@ -1355,7 +1355,7 @@ impl App {
             },
 
             // Favorite
-            KeyCode::Char('f') => {
+            KeyCode::Char('f') if self.active_tab == ActiveTab::Stations => {
                 if let Some(st) = self.filtered_station_at(self.station_list_index) {
                     let id = st.id.clone();
                     let was_fav = st.favorite;
