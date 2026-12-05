@@ -2880,9 +2880,9 @@ fn render_settings_tab(f: &mut Frame, app: &mut App, area: Rect) {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .title(if s.section_navigation_active {
-            " Sections (focused) [h/l: Tab] "
+            " Sections (focused) [h/l: Section] "
         } else {
-            " Sections [h/l: Tab] "
+            " Sections [h/l: Section] "
         })
         .border_style(Style::default().fg(if s.section_navigation_active {
             app.theme.border_active
@@ -4386,7 +4386,7 @@ fn render_help_modal(f: &mut Frame, app: &App, area: Rect) {
     q / Esc             Quit Reso / Close modal
 
   Settings Tab Controls:
-    Tab / BackTab       Cycle between settings categories (UI, Playback, Scrobbler, System)
+    h / l, Left / Right Cycle between settings categories (UI, Playback, Scrobbler, System)
     j / k               Select configuration field
     Space               Toggle boolean option or cycle setting choices
     Enter               Edit text field / activate button
