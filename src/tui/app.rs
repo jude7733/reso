@@ -2326,6 +2326,11 @@ impl App {
             }
             KeyCode::Char('5') => {}
 
+            KeyCode::Char('?') => {
+                self.help_scroll = 0;
+                self.modal_state = ModalState::Help;
+            }
+
             KeyCode::Tab => {
                 self.active_tab = ActiveTab::Stations;
             }
