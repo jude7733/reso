@@ -342,6 +342,9 @@ Desktop notifications use the session D-Bus notification service and are optiona
 reconnect_streams = true
 reconnect_max_delay_secs = 30
 
+[ui]
+theme_reload_interval_secs = 5 # Accepted range: 1-3600 seconds
+
 [notifications]
 enabled = true
 track_changes = true

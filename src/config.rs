@@ -164,6 +164,31 @@ impl AppConfig {
         if self.record_dir.as_os_str().is_empty() {
             return Err(ResoError::Config("record_dir cannot be empty".to_string()));
         }
+        if !(1..=3600).contains(&self.ui.theme_reload_interval_secs) {
+            return Err(ResoError::Config(
+                "ui.theme_reload_interval_secs must be between 1 and 3600".to_string(),
+            ));
+        }
+        if let Some(station_id) = self.default_station_id.as_deref() {
+            if station_id.trim().is_empty()
+                || station_id.len() > 256
+                || station_id.chars().any(char::is_control)
+            {
+                return Err(ResoError::Config(
+                    "default_station_id must contain 1 to 256 printable characters".to_string(),
+                ));
+            }
+        }
+        if let Some(theme_path) = self.ui.theme_path.as_deref() {
+            if theme_path.trim().is_empty()
+                || theme_path.len() > 4096
+                || theme_path.chars().any(char::is_control)
+            {
+                return Err(ResoError::Config(
+                    "ui.theme_path must contain 1 to 4096 printable characters".to_string(),
+                ));
+            }
+        }
         let valid_themes = [
             "audiophile_dark",
             "cyberpunk",
@@ -198,14 +223,16 @@ impl AppConfig {
         for preset in &self.ui.station_filter_presets {
             let name = preset.name.trim();
             let query = preset.query.trim();
-            if name.is_empty() || name.len() > 50 {
+            if name.is_empty() || name.len() > 50 || name.chars().any(char::is_control) {
                 return Err(ResoError::Config(
-                    "station filter preset names must contain 1 to 50 characters".to_string(),
+                    "station filter preset names must contain 1 to 50 printable characters"
+                        .to_string(),
                 ));
             }
-            if query.is_empty() || query.len() > 256 {
+            if query.is_empty() || query.len() > 256 || query.chars().any(char::is_control) {
                 return Err(ResoError::Config(
-                    "station filter preset queries must contain 1 to 256 characters".to_string(),
+                    "station filter preset queries must contain 1 to 256 printable characters"
+                        .to_string(),
                 ));
             }
             if !preset_names.insert(name.to_lowercase()) {
