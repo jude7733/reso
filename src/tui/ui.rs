@@ -671,17 +671,17 @@ fn render_stations_list(f: &mut Frame, app: &mut App, area: Rect) {
             let is_selected = idx == app.station_list_index;
             let is_playing = app.current_station.as_ref().map(|s| &s.id) == Some(&station.id);
 
-            let play_icon = if is_playing {
+            let play_label = if is_playing {
                 match app.playback_state {
-                    PlaybackState::Playing => "▶ ",
-                    PlaybackState::Paused => "⏸ ",
-                    _ => "■ ",
+                    PlaybackState::Playing => "PLAY ",
+                    PlaybackState::Paused => "PAUSE",
+                    _ => "STOP ",
                 }
             } else {
-                "  "
+                "     "
             };
 
-            let fav_icon = if station.favorite { "★ " } else { "  " };
+            let favorite_label = if station.favorite { "FAV " } else { "    " };
 
             let rate_badge = format!(
                 " [{} {}]",
@@ -704,7 +704,7 @@ fn render_stations_list(f: &mut Frame, app: &mut App, area: Rect) {
 
             // Calculate name width to never collide with rate badge
             let badge_width = rate_badge.chars().count();
-            let prefix_width = 4; // play_icon + fav_icon
+            let prefix_width = 9; // fixed-width playback and favorite labels
             let max_name_width = (chunks[0]
                 .width
                 .saturating_sub(badge_width as u16 + prefix_width + 4)
@@ -715,14 +715,19 @@ fn render_stations_list(f: &mut Frame, app: &mut App, area: Rect) {
 
             let content = Line::from(vec![
                 Span::styled(
-                    play_icon,
+                    play_label,
                     if is_playing {
                         Style::default().fg(app.theme.status_lossless)
                     } else {
                         base_style
                     },
                 ),
-                Span::styled(fav_icon, Style::default().fg(app.theme.status_warning)),
+                Span::styled(
+                    favorite_label,
+                    Style::default()
+                        .fg(app.theme.status_warning)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(padded_name, base_style),
                 Span::styled(
                     rate_badge,
@@ -910,21 +915,21 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
     // Playback State Badge
     let playback_badge = match app.playback_state {
         PlaybackState::Playing => Span::styled(
-            " ▶ PLAYING ",
+            " PLAYING ",
             Style::default()
                 .fg(Color::White)
                 .bg(app.theme.status_lossless)
                 .add_modifier(Modifier::BOLD),
         ),
         PlaybackState::Paused => Span::styled(
-            " ⏸ PAUSED ",
+            " PAUSED ",
             Style::default()
                 .fg(Color::Black)
                 .bg(app.theme.status_warning)
                 .add_modifier(Modifier::BOLD),
         ),
         _ => Span::styled(
-            " ■ STOPPED ",
+            " STOPPED ",
             Style::default()
                 .fg(Color::White)
                 .bg(app.theme.border)
@@ -939,7 +944,7 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
         .unwrap_or(false);
     let fav_span = if is_fav {
         Some(Span::styled(
-            " ★ FAVORITE ",
+            " FAVORITE ",
             Style::default()
                 .fg(app.theme.status_warning)
                 .add_modifier(Modifier::BOLD),
@@ -964,7 +969,7 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
         let mins = s / 60;
         let secs = s % 60;
         Span::styled(
-            format!(" ⏳ {:02}:{:02} ", mins, secs),
+            format!(" TIMER {:02}:{:02} ", mins, secs),
             Style::default()
                 .fg(Color::Black)
                 .bg(app.theme.status_warning)
@@ -978,7 +983,7 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
             let mins = elapsed_secs / 60;
             let secs = elapsed_secs % 60;
             Some(Span::styled(
-                format!(" ⏱ {:02}:{:02} ", mins, secs),
+                format!(" ELAPSED {:02}:{:02} ", mins, secs),
                 Style::default()
                     .fg(app.theme.primary)
                     .bg(Color::Rgb(20, 35, 50))
@@ -1123,7 +1128,7 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
     let mut artist_spans = Vec::new();
     if let Some(art) = artist_name.clone() {
         if !art.trim().is_empty() && art != "—" && art != "-" {
-            artist_spans.push(Span::styled("♪ ", Style::default().fg(Color::Green)));
+            artist_spans.push(Span::styled("Artist: ", Style::default().fg(Color::Green)));
             artist_spans.push(Span::styled(
                 art,
                 Style::default()
@@ -1136,7 +1141,10 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
         if !artist_spans.is_empty() {
             artist_spans.push(Span::raw("  "));
         }
-        artist_spans.push(Span::styled("💿 ", Style::default().fg(Color::DarkGray)));
+        artist_spans.push(Span::styled(
+            "Album: ",
+            Style::default().fg(Color::DarkGray),
+        ));
         artist_spans.push(Span::styled(album_year, Style::default().fg(Color::Gray)));
     }
 
@@ -1240,7 +1248,7 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
 
         // Line 4: Station Name
         meta_lines.push(Line::from(vec![
-            Span::styled("📻 ", Style::default().fg(Color::Cyan)),
+            Span::styled("Station: ", Style::default().fg(Color::Cyan)),
             Span::styled(
                 station_name,
                 Style::default()
@@ -1305,7 +1313,7 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
             meta_lines.push(Line::from(artist_spans));
         }
         meta_lines.push(Line::from(vec![
-            Span::styled("📻 ", Style::default().fg(Color::Cyan)),
+            Span::styled("Station: ", Style::default().fg(Color::Cyan)),
             Span::styled(
                 station_name,
                 Style::default()
