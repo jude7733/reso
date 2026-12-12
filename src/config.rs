@@ -158,11 +158,35 @@ impl AppConfig {
                 "reconnect_max_delay_secs must be between 1 and 300".to_string(),
             ));
         }
-        if self.socket_path.as_os_str().is_empty() {
-            return Err(ResoError::Config("socket_path cannot be empty".to_string()));
+        let socket_path_text = self.socket_path.to_string_lossy();
+        if socket_path_text.trim().is_empty() || socket_path_text.chars().any(char::is_control) {
+            return Err(ResoError::Config(
+                "socket_path must be a non-empty path without control characters".to_string(),
+            ));
         }
-        if self.record_dir.as_os_str().is_empty() {
-            return Err(ResoError::Config("record_dir cannot be empty".to_string()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            if self.socket_path.as_os_str().as_bytes().len() > 107 {
+                return Err(ResoError::Config(
+                    "socket_path must fit within the 107-byte Unix socket path limit".to_string(),
+                ));
+            }
+        }
+        #[cfg(not(unix))]
+        if socket_path_text.len() > 4096 {
+            return Err(ResoError::Config(
+                "socket_path cannot exceed 4096 characters".to_string(),
+            ));
+        }
+        let record_dir_text = self.record_dir.to_string_lossy();
+        if record_dir_text.trim().is_empty()
+            || record_dir_text.len() > 4095
+            || record_dir_text.chars().any(char::is_control)
+        {
+            return Err(ResoError::Config(
+                "record_dir must contain 1 to 4095 printable path bytes".to_string(),
+            ));
         }
         if !(1..=3600).contains(&self.ui.theme_reload_interval_secs) {
             return Err(ResoError::Config(
@@ -897,6 +921,7 @@ impl ConfigManager {
 
     /// Saves the current configuration to `config.toml`.
     pub fn save_config(&self) -> Result<()> {
+        self.config.validate()?;
         let config_file = self.config_dir.join("config.toml");
         let mut persisted_config = self.config.clone();
         let stored = [

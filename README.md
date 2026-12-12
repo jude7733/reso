@@ -355,6 +355,8 @@ sleep_timer = false
 
 Set `ui.cover_mode = "off"` to disable terminal image protocols and show the now-playing details without cover art. The Settings tab can also select automatic detection, Kitty, Sixel, or half-block rendering.
 
+Configuration is validated on load and before saving. Reload intervals must be 1–3600 seconds; on Unix, the MPV socket path must fit within the 107-byte socket-path limit. Invalid settings are reported in the Settings tab and are not written.
+
 ---
 
 ## Pywal-16 Dynamic Theming Integration

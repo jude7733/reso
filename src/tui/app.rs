@@ -659,67 +659,70 @@ impl App {
     /// Saves pending settings form to config.toml and applies them immediately.
     pub fn save_settings(&mut self) -> Result<()> {
         let s = self.settings_state.clone();
-        let cover_art_was_off = self.config_manager.config.ui.cover_mode == "off";
-        self.config_manager.config.ui.theme = s.theme.clone();
-        self.reload_theme();
-        self.config_manager.config.ui.show_visualizer = s.show_visualizer;
-        self.config_manager.config.ui.reduced_motion = s.reduced_motion;
-        self.config_manager.config.ui.default_sort_mode = s.default_sort_mode.clone();
-        self.config_manager.config.ui.cover_mode = s.cover_mode.clone();
-        let cover_art_restored = self.cover_art_manager.set_mode(&s.cover_mode);
-        if cover_art_was_off && s.cover_mode != "off" && !cover_art_restored {
-            let metadata = self.track_metadata.clone();
-            self.request_cover_art_for_metadata(&metadata);
-        }
+        let mut updated_config = self.config_manager.config.clone();
+        let cover_art_was_off = updated_config.ui.cover_mode == "off";
+        updated_config.ui.theme = s.theme.clone();
+        updated_config.ui.show_visualizer = s.show_visualizer;
+        updated_config.ui.reduced_motion = s.reduced_motion;
+        updated_config.ui.default_sort_mode = s.default_sort_mode.clone();
+        updated_config.ui.cover_mode = s.cover_mode.clone();
 
-        self.config_manager.config.default_station_id = if s.default_station_id.trim().is_empty() {
+        updated_config.default_station_id = if s.default_station_id.trim().is_empty() {
             None
         } else {
             Some(s.default_station_id.trim().to_string())
         };
-        self.config_manager.config.record_dir = PathBuf::from(&s.record_dir);
-        self.config_manager.config.socket_path = PathBuf::from(&s.socket_path);
-        self.config_manager.config.notifications.enabled = s.notifications_enabled;
-        self.config_manager.config.notifications.track_changes = s.notify_track_changes;
-        self.config_manager.config.notifications.errors = s.notify_errors;
-        self.config_manager.config.notifications.recording = s.notify_recording;
-        self.config_manager.config.notifications.sleep_timer = s.notify_sleep_timer;
-        self.config_manager.config.reconnect_streams = s.reconnect_streams;
-        self.config_manager.config.reconnect_max_delay_secs = s
+        updated_config.record_dir = PathBuf::from(&s.record_dir);
+        updated_config.socket_path = PathBuf::from(&s.socket_path);
+        updated_config.notifications.enabled = s.notifications_enabled;
+        updated_config.notifications.track_changes = s.notify_track_changes;
+        updated_config.notifications.errors = s.notify_errors;
+        updated_config.notifications.recording = s.notify_recording;
+        updated_config.notifications.sleep_timer = s.notify_sleep_timer;
+        updated_config.reconnect_streams = s.reconnect_streams;
+        updated_config.reconnect_max_delay_secs = s
             .reconnect_max_delay_secs
             .parse::<u32>()
             .unwrap_or(30)
             .clamp(1, 300);
 
-        self.config_manager.config.lastfm.enabled = s.lastfm_enabled;
-        self.config_manager.config.lastfm.username = if s.lastfm_username.trim().is_empty() {
+        updated_config.lastfm.enabled = s.lastfm_enabled;
+        updated_config.lastfm.username = if s.lastfm_username.trim().is_empty() {
             None
         } else {
             Some(s.lastfm_username.trim().to_string())
         };
-        self.config_manager.config.lastfm.api_key = if s.lastfm_api_key.trim().is_empty() {
+        updated_config.lastfm.api_key = if s.lastfm_api_key.trim().is_empty() {
             None
         } else {
             Some(s.lastfm_api_key.trim().to_string())
         };
-        self.config_manager.config.lastfm.api_secret = if s.lastfm_api_secret.trim().is_empty() {
+        updated_config.lastfm.api_secret = if s.lastfm_api_secret.trim().is_empty() {
             None
         } else {
             Some(s.lastfm_api_secret.trim().to_string())
         };
-        self.config_manager.config.lastfm.session_key = if s.lastfm_session_key.trim().is_empty() {
+        updated_config.lastfm.session_key = if s.lastfm_session_key.trim().is_empty() {
             None
         } else {
             Some(s.lastfm_session_key.trim().to_string())
         };
 
-        self.config_manager.config.listenbrainz.enabled = s.listenbrainz_enabled;
-        self.config_manager.config.listenbrainz.user_token =
-            if s.listenbrainz_token.trim().is_empty() {
-                None
-            } else {
-                Some(s.listenbrainz_token.trim().to_string())
-            };
+        updated_config.listenbrainz.enabled = s.listenbrainz_enabled;
+        updated_config.listenbrainz.user_token = if s.listenbrainz_token.trim().is_empty() {
+            None
+        } else {
+            Some(s.listenbrainz_token.trim().to_string())
+        };
+
+        updated_config.validate()?;
+        self.config_manager.config = updated_config;
+        self.reload_theme();
+        let cover_art_restored = self.cover_art_manager.set_mode(&s.cover_mode);
+        if cover_art_was_off && s.cover_mode != "off" && !cover_art_restored {
+            let metadata = self.track_metadata.clone();
+            self.request_cover_art_for_metadata(&metadata);
+        }
 
         // Reload live scrobbler tracker with updated credentials
         self.scrobbler = ScrobbleTracker::new(
@@ -737,6 +740,15 @@ impl App {
             ToastLevel::Success,
         );
         Ok(())
+    }
+
+    fn save_settings_with_feedback(&mut self) {
+        if let Err(error) = self.save_settings() {
+            self.show_toast(
+                format!("Could not save settings: {error}"),
+                ToastLevel::Error,
+            );
+        }
     }
 
     fn request_cover_art_for_metadata(&self, metadata: &TrackMetadata) {
@@ -3004,7 +3016,7 @@ impl App {
                     _ => {}
                 },
                 3 => {
-                    self.save_settings()?;
+                    self.save_settings_with_feedback();
                 }
                 _ => {}
             },
@@ -3014,10 +3026,10 @@ impl App {
                     .modifiers
                     .contains(crossterm::event::KeyModifiers::CONTROL) =>
             {
-                self.save_settings()?;
+                self.save_settings_with_feedback();
             }
             KeyCode::Char('S') => {
-                self.save_settings()?;
+                self.save_settings_with_feedback();
             }
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.should_quit = true;
