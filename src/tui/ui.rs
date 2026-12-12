@@ -1182,7 +1182,8 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     // Adaptive Layout: Classic Left-Anchored Player when wide enough, vertical stack when narrow
-    if inner_area.width >= 55 {
+    let show_cover_art = app.config_manager.config.ui.cover_mode != "off";
+    if inner_area.width >= 55 && show_cover_art {
         // Square cover art: 1 character cell height ~ 2 cell width
         let max_allowed_width = (inner_area.width * 36) / 100;
         let available_height = inner_area.height.saturating_sub(1);
@@ -1265,6 +1266,31 @@ fn render_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
             height: chunks[1].height.saturating_sub(y_offset),
         };
         f.render_widget(Paragraph::new(meta_lines), text_area);
+    } else if !show_cover_art {
+        let mut meta_lines = vec![Line::from(header_spans)];
+        meta_lines.push(Line::from(vec![Span::styled(
+            track_title,
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        )]));
+        if !artist_spans.is_empty() {
+            meta_lines.push(Line::from(artist_spans));
+        }
+        meta_lines.push(Line::from(vec![
+            Span::styled("Station: ", Style::default().fg(Color::Cyan)),
+            Span::styled(
+                station_name,
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]));
+        meta_lines.push(Line::from(format_spans));
+        f.render_widget(
+            Paragraph::new(meta_lines).wrap(Wrap { trim: true }),
+            inner_area,
+        );
     } else {
         // Vertical Split: Metadata on top, Cover Art on bottom
         let mut meta_lines = Vec::new();

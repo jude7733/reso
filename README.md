@@ -353,6 +353,8 @@ recording = false
 sleep_timer = false
 ```
 
+Set `ui.cover_mode = "off"` to disable terminal image protocols and show the now-playing details without cover art. The Settings tab can also select automatic detection, Kitty, Sixel, or half-block rendering.
+
 ---
 
 ## Pywal-16 Dynamic Theming Integration

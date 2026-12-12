@@ -441,6 +441,7 @@ impl App {
             config_manager.config.listenbrainz.clone(),
         );
         let show_visualizer = config_manager.config.ui.show_visualizer;
+        let cover_mode = config_manager.config.ui.cover_mode.clone();
         let default_sort =
             StationSortMode::from_str_key(&config_manager.config.ui.default_sort_mode);
         let settings_state = SettingsState::from_config(&config_manager.config);
@@ -509,7 +510,7 @@ impl App {
                 vs.show_visualizer = show_visualizer;
                 vs
             },
-            cover_art_manager: CoverArtManager::new(),
+            cover_art_manager: CoverArtManager::new_with_mode(&cover_mode),
             tick_count: 0,
             should_quit: false,
             cached_filtered_indices: Vec::new(),
@@ -658,12 +659,18 @@ impl App {
     /// Saves pending settings form to config.toml and applies them immediately.
     pub fn save_settings(&mut self) -> Result<()> {
         let s = self.settings_state.clone();
+        let cover_art_was_off = self.config_manager.config.ui.cover_mode == "off";
         self.config_manager.config.ui.theme = s.theme.clone();
         self.reload_theme();
         self.config_manager.config.ui.show_visualizer = s.show_visualizer;
         self.config_manager.config.ui.reduced_motion = s.reduced_motion;
         self.config_manager.config.ui.default_sort_mode = s.default_sort_mode.clone();
         self.config_manager.config.ui.cover_mode = s.cover_mode.clone();
+        let cover_art_restored = self.cover_art_manager.set_mode(&s.cover_mode);
+        if cover_art_was_off && s.cover_mode != "off" && !cover_art_restored {
+            let metadata = self.track_metadata.clone();
+            self.request_cover_art_for_metadata(&metadata);
+        }
 
         self.config_manager.config.default_station_id = if s.default_station_id.trim().is_empty() {
             None
@@ -730,6 +737,49 @@ impl App {
             ToastLevel::Success,
         );
         Ok(())
+    }
+
+    fn request_cover_art_for_metadata(&self, metadata: &TrackMetadata) {
+        if self.config_manager.config.ui.cover_mode == "off"
+            || self
+                .current_station
+                .as_ref()
+                .is_some_and(|station| station.rp_channel.is_some())
+        {
+            return;
+        }
+        let artist = metadata.artist.clone().or_else(|| {
+            metadata
+                .raw_title
+                .as_ref()
+                .and_then(|raw| crate::mpv::client::parse_artist_title(raw).0)
+        });
+        let title = metadata.title.clone().or_else(|| {
+            metadata
+                .raw_title
+                .as_ref()
+                .and_then(|raw| crate::mpv::client::parse_artist_title(raw).1)
+        });
+        let (Some(artist), Some(title)) = (artist, title) else {
+            return;
+        };
+        if artist.trim().is_empty() || title.trim().is_empty() {
+            return;
+        }
+        let api_client = self.api_client.clone();
+        let action_tx = self.action_tx.clone();
+        tokio::spawn(async move {
+            if let Ok(Some(cover_url)) = api_client.search_itunes_cover_art(&artist, &title).await {
+                if let Ok(bytes) = api_client.download_image_bytes(&cover_url).await {
+                    let _ = action_tx
+                        .send(AppAction::CoverArtReady {
+                            url: cover_url,
+                            bytes,
+                        })
+                        .await;
+                }
+            }
+        });
     }
 
     /// Loads and refreshes liked tracks from `config_manager`, sanitizing any legacy imported tracks.
@@ -3034,47 +3084,7 @@ impl App {
                 self.scrobbler.on_track_change(m.clone()).await;
                 self.update_mpris();
 
-                // Universal Cover Art: For non-Radio Paradise channels or fallback
-                let is_rp = self
-                    .current_station
-                    .as_ref()
-                    .and_then(|s| s.rp_channel)
-                    .is_some();
-                if !is_rp {
-                    let artist_opt = m.artist.as_ref().cloned().or_else(|| {
-                        m.raw_title
-                            .as_ref()
-                            .and_then(|r| crate::mpv::client::parse_artist_title(r).0)
-                    });
-                    let title_opt = m.title.as_ref().cloned().or_else(|| {
-                        m.raw_title
-                            .as_ref()
-                            .and_then(|r| crate::mpv::client::parse_artist_title(r).1)
-                    });
-
-                    if let (Some(artist), Some(title)) = (artist_opt, title_opt) {
-                        if !artist.trim().is_empty() && !title.trim().is_empty() {
-                            let api_client = self.api_client.clone();
-                            let action_tx = self.action_tx.clone();
-                            tokio::spawn(async move {
-                                if let Ok(Some(cover_url)) =
-                                    api_client.search_itunes_cover_art(&artist, &title).await
-                                {
-                                    if let Ok(bytes) =
-                                        api_client.download_image_bytes(&cover_url).await
-                                    {
-                                        let _ = action_tx
-                                            .send(AppAction::CoverArtReady {
-                                                url: cover_url,
-                                                bytes,
-                                            })
-                                            .await;
-                                    }
-                                }
-                            });
-                        }
-                    }
-                }
+                self.request_cover_art_for_metadata(&m);
             }
             MpvEvent::AudioParams(p) => {
                 self.stream_params = p;

@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::StatefulWidget;
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
 use ratatui_image::StatefulImage;
 use std::collections::{HashMap, VecDeque};
@@ -48,11 +48,14 @@ const VINYL_ART: [&str; 6] = [
 
 /// Manages downloading, caching, and rendering album art in the TUI.
 pub struct CoverArtManager {
+    mode: String,
+    auto_protocol: Option<ProtocolType>,
     picker: Option<Picker>,
     cache: HashMap<String, StatefulProtocol>,
     cache_order: VecDeque<String>,
     current_image_key: Option<String>,
     app_icon: Option<StatefulProtocol>,
+    last_image: Option<(String, Vec<u8>)>,
 }
 
 impl Default for CoverArtManager {
@@ -125,29 +128,89 @@ impl CoverArtManager {
 
     /// Creates a new `CoverArtManager`, automatically querying terminal graphics protocol support.
     pub fn new() -> Self {
-        let mut picker = Picker::from_query_stdio().ok();
-        let app_icon = picker.as_mut().and_then(|p| {
-            Self::find_app_icon_path()
-                .and_then(|path| image::open(path).ok().map(|img| p.new_resize_protocol(img)))
-        });
+        Self::new_with_mode("auto")
+    }
+
+    /// Creates a renderer using the configured image mode. `off` avoids terminal capability queries.
+    pub fn new_with_mode(mode: &str) -> Self {
+        let mode = normalize_mode(mode);
+        let mut picker = None;
+        let mut auto_protocol = None;
+        if mode != "off" {
+            match Picker::from_query_stdio() {
+                Ok(detected) => {
+                    auto_protocol = Some(detected.protocol_type());
+                    picker = Some(detected);
+                }
+                Err(_) => {
+                    let mut fallback = Picker::from_fontsize((8, 16));
+                    fallback.set_protocol_type(ProtocolType::Halfblocks);
+                    auto_protocol = Some(ProtocolType::Halfblocks);
+                    picker = Some(fallback);
+                }
+            }
+            if let Some(picker) = picker.as_mut() {
+                set_protocol_for_mode(picker, &mode, auto_protocol);
+            }
+        }
+        let app_icon = if mode == "off" {
+            None
+        } else {
+            load_app_icon(&mut picker)
+        };
         Self {
+            mode,
+            auto_protocol,
             picker,
             cache: HashMap::new(),
             cache_order: VecDeque::new(),
             current_image_key: None,
             app_icon,
+            last_image: None,
+        }
+    }
+
+    /// Changes the cover-art mode without querying terminal input during the event loop.
+    pub fn set_mode(&mut self, mode: &str) -> bool {
+        let mode = normalize_mode(mode);
+        if self.mode == mode {
+            return false;
+        }
+        self.mode = mode;
+        if self.mode == "off" {
+            return false;
+        }
+        if self.picker.is_none() {
+            let mut picker = Picker::from_fontsize((8, 16));
+            picker.set_protocol_type(ProtocolType::Halfblocks);
+            self.auto_protocol = Some(ProtocolType::Halfblocks);
+            self.picker = Some(picker);
+        }
+        if let Some(picker) = self.picker.as_mut() {
+            set_protocol_for_mode(picker, &self.mode, self.auto_protocol);
+        }
+        self.app_icon = load_app_icon(&mut self.picker);
+        self.cache.clear();
+        self.cache_order.clear();
+        self.current_image_key = None;
+        let restored_image = self.last_image.clone();
+        if let Some((key, bytes)) = restored_image {
+            self.load_image(&key, &bytes);
+            true
+        } else {
+            false
         }
     }
 
     /// Returns true if a graphical application icon is available.
     pub fn has_app_icon(&self) -> bool {
-        self.app_icon.is_some()
+        self.mode != "off" && self.app_icon.is_some()
     }
 
     /// Renders the embedded application icon (`assets/reso.png`) into the specified area.
     /// Returns `true` if rendered graphically, or `false` if graphics are unavailable.
     pub fn render_app_icon(&mut self, area: Rect, buf: &mut Buffer) -> bool {
-        if area.width < 1 || area.height < 1 {
+        if self.mode == "off" || area.width < 1 || area.height < 1 {
             return false;
         }
         if let Some(protocol) = &mut self.app_icon {
@@ -161,9 +224,13 @@ impl CoverArtManager {
 
     /// Loads image bytes into the renderer cache with FIFO/LRU eviction when full.
     pub fn load_image(&mut self, key: &str, image_bytes: &[u8]) {
+        if self.mode == "off" {
+            return;
+        }
         if let Ok(dyn_img) = image::load_from_memory(image_bytes) {
             if let Some(picker) = &mut self.picker {
                 let protocol = picker.new_resize_protocol(dyn_img);
+                self.last_image = Some((key.to_string(), image_bytes.to_vec()));
 
                 // Evict if at capacity and key is new
                 if self.cache.contains_key(key) {
@@ -189,11 +256,14 @@ impl CoverArtManager {
     /// Sets the active image key.
     pub fn set_active_key(&mut self, key: Option<&str>) {
         self.current_image_key = key.map(|s| s.to_string());
+        if key.is_none() {
+            self.last_image = None;
+        }
     }
 
     /// Renders either the graphical cover or the stylized vinyl placeholder.
     pub fn render(&mut self, area: Rect, buf: &mut Buffer) {
-        if area.width < 4 || area.height < 4 {
+        if self.mode == "off" || area.width < 4 || area.height < 4 {
             return;
         }
 
@@ -229,6 +299,35 @@ impl CoverArtManager {
             }
         }
     }
+}
+
+fn normalize_mode(mode: &str) -> String {
+    match mode {
+        "auto" | "kitty" | "sixel" | "halfblocks" | "off" => mode.to_string(),
+        _ => "auto".to_string(),
+    }
+}
+
+fn set_protocol_for_mode(picker: &mut Picker, mode: &str, auto_protocol: Option<ProtocolType>) {
+    let protocol = match mode {
+        "kitty" => Some(ProtocolType::Kitty),
+        "sixel" => Some(ProtocolType::Sixel),
+        "halfblocks" => Some(ProtocolType::Halfblocks),
+        "off" => None,
+        _ => auto_protocol,
+    };
+    if let Some(protocol) = protocol {
+        picker.set_protocol_type(protocol);
+    }
+}
+
+fn load_app_icon(picker: &mut Option<Picker>) -> Option<StatefulProtocol> {
+    let picker = picker.as_mut()?;
+    CoverArtManager::find_app_icon_path().and_then(|path| {
+        image::open(path)
+            .ok()
+            .map(|image| picker.new_resize_protocol(image))
+    })
 }
 
 #[cfg(test)]
