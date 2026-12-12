@@ -327,6 +327,8 @@ Add the following to `~/.config/waybar/config`:
 
 ## Configuration & File Locations
 
+See the [configuration reference](CONFIGURATION.md) for every supported key, default, and validation bound.
+
 All user configuration, catalogs, and logs reside in standard XDG paths:
 
 Reso restricts its configuration directory to user-only access. When the Secret Service (`secret-tool`) is available, saving settings stores Last.fm and ListenBrainz credentials in the OS keyring; otherwise it retains them in `config.toml` with user-only Unix permissions. Saving settings migrates existing file-based credentials when keyring storage succeeds.
