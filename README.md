@@ -196,7 +196,7 @@ systemctl --user restart pipewire wireplumber
 | `reso like` | Bookmark current track to `liked_tracks.toml` | `reso like` |
 | `reso copy` | Copy `Artist - Title` to system clipboard | `reso copy` |
 | `reso volume [action]` | Hardware volume control via `wpctl` | `reso volume up` / `reso volume 40%` |
-| `reso config` | Show effective settings and config paths without printing credentials | `reso config` |
+| `reso config` | Show resolved config paths, UI/theme settings, notification preferences, reconnect policy, and credential storage without printing secrets | `reso config` |
 | `reso daemon` | Run headless background daemon with MPRIS2 | `reso daemon` |
 
 ---

@@ -194,7 +194,53 @@ fn handle_config_command(config_manager: &ConfigManager) {
         "Default station:               {}",
         config.default_station_id.as_deref().unwrap_or("(none)")
     );
+    let theme_path = config
+        .ui
+        .theme_path
+        .as_deref()
+        .map(util::expand_home_dir)
+        .or_else(|| (config.ui.theme == "wal").then(util::default_wal_cache_path));
     println!("UI theme:                      {}", config.ui.theme);
+    println!(
+        "Theme file:                    {}",
+        theme_path
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "(none)".to_string())
+    );
+    println!(
+        "Theme auto reload:             {}",
+        if config.ui.theme_auto_reload {
+            "enabled"
+        } else {
+            "disabled"
+        }
+    );
+    println!(
+        "Theme reload interval:         {} seconds",
+        config.ui.theme_reload_interval_secs
+    );
+    println!(
+        "Dashboard audio path:          {}",
+        if config.ui.show_audio_path {
+            "shown"
+        } else {
+            "hidden"
+        }
+    );
+    println!("Cover art mode:                {}", config.ui.cover_mode);
+    println!(
+        "Default station sort:          {}",
+        config.ui.default_sort_mode
+    );
+    println!(
+        "Saved filter presets:          {}",
+        config.ui.station_filter_presets.len()
+    );
+    println!(
+        "Station collections:           {}",
+        config.ui.station_collections.len()
+    );
     println!(
         "Credential storage:            {}",
         if config.credentials_in_keyring {

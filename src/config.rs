@@ -233,6 +233,29 @@ impl AppConfig {
                 self.ui.cover_mode
             )));
         }
+        let valid_sort_modes = [
+            "default",
+            "favorites",
+            "favoritesfirst",
+            "fav",
+            "quality",
+            "qualitydesc",
+            "hires",
+            "name_asc",
+            "name",
+            "az",
+            "name_desc",
+            "za",
+            "codec",
+            "tags",
+            "tag",
+        ];
+        if !valid_sort_modes.contains(&self.ui.default_sort_mode.trim().to_lowercase().as_str()) {
+            return Err(ResoError::Config(format!(
+                "unsupported default station sort mode: {}",
+                self.ui.default_sort_mode
+            )));
+        }
         if self.ui.station_filter_presets.len() > 50 {
             return Err(ResoError::Config(
                 "at most 50 station filter presets are allowed".to_string(),
